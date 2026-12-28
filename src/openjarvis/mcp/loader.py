@@ -138,9 +138,16 @@ def load_mcp_tools_from_config(
                 raise
             clients.append(client)
 
+            # The chat's desktop session grant must not leak to unrelated
+            # third-party MCP servers that happen to expose similarly named tools.
+            session_grants = (
+                preapproved_tools
+                if name == "openjarvis-computer-use"
+                else None
+            )
             provider = MCPToolProvider(
                 client,
-                preapproved_tools=preapproved_tools,
+                preapproved_tools=session_grants,
             )
             discovered = provider.discover()
 
