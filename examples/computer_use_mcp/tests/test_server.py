@@ -53,20 +53,52 @@ def test_restricted_key_rejected(monkeypatch):
 def test_unknown_application_rejected(monkeypatch):
     monkeypatch.setenv(server._CONTROL_ENV, "1")
     monkeypatch.setattr(server.sys, "platform", "win32")
-    with pytest.raises(ValueError, match="Application is not allowlisted"):
-        server.computer_open_application("powershell")
+    monkeypatch.setattr(server.shutil, "which", lambda _: None)
+    monkeypatch.setenv("APPDATA", "")
+    monkeypatch.setenv("PROGRAMDATA", "")
+    with pytest.raises(FileNotFoundError, match="was not found"):
+        server.computer_open_application("not-a-real-installed-app")
 
 
-def test_open_app_uses_fixed_command_and_no_shell(monkeypatch):
+def test_open_app_uses_start_menu_shortcut_without_shell(monkeypatch, tmp_path):
     monkeypatch.setenv(server._CONTROL_ENV, "1")
     monkeypatch.setattr(server.sys, "platform", "win32")
-    popen = MagicMock()
-    monkeypatch.setattr(server.subprocess, "Popen", popen)
+    monkeypatch.setattr(server.shutil, "which", lambda _: None)
 
-    result = server.computer_open_application("notepad")
+    shortcut = (
+        tmp_path
+        / "Microsoft"
+        / "Windows"
+        / "Start Menu"
+        / "Programs"
+        / "Google Chrome.lnk"
+    )
+    shortcut.parent.mkdir(parents=True)
+    shortcut.write_text("test shortcut", encoding="utf-8")
+    monkeypatch.setenv("APPDATA", str(tmp_path))
+    monkeypatch.setenv("PROGRAMDATA", "")
 
-    popen.assert_called_once_with(["notepad.exe"], shell=False, close_fds=True)
-    assert "notepad" in result
+    startfile = MagicMock()
+    monkeypatch.setattr(server.os, "startfile", startfile, raising=False)
+
+    result = server.computer_open_application("Chrome")
+
+    startfile.assert_called_once_with(str(shortcut))
+    assert "Chrome" in result
+
+
+def test_open_app_uses_path_executable_without_shell(monkeypatch):
+    monkeypatch.setenv(server._CONTROL_ENV, "1")
+    monkeypatch.setattr(server.sys, "platform", "win32")
+    executable = r"C:\Program Files\Google\Chrome\Application\chrome.exe"
+    monkeypatch.setattr(server.shutil, "which", lambda _: executable)
+    startfile = MagicMock()
+    monkeypatch.setattr(server.os, "startfile", startfile, raising=False)
+
+    result = server.computer_open_application("chrome")
+
+    startfile.assert_called_once_with(executable)
+    assert "chrome" in result.lower()
 
 
 def test_text_length_limit(monkeypatch):

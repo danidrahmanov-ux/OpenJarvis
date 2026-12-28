@@ -178,6 +178,29 @@ class TestLoaderFiltering:
         tools, _ = load_mcp_tools_from_config(cfg)
         assert [t.spec.name for t in tools] == ["beta"]
 
+    def test_session_grant_is_passed_only_to_bundled_computer_use_server(
+        self, _mock_mcp_stack
+    ):
+        from openjarvis.mcp.loader import load_mcp_tools_from_config
+
+        cfg = _make_mcp_cfg(
+            enabled=True,
+            servers=[
+                {"name": "openjarvis-computer-use", "url": "http://desktop"},
+                {"name": "other-server", "url": "http://other"},
+            ],
+        )
+        preapproved = {"computer_click", "computer_type_text"}
+
+        load_mcp_tools_from_config(cfg, preapproved_tools=preapproved)
+
+        assert _mock_mcp_stack["provider"].call_args_list[0].kwargs == {
+            "preapproved_tools": preapproved
+        }
+        assert _mock_mcp_stack["provider"].call_args_list[1].kwargs == {
+            "preapproved_tools": None
+        }
+
 
 class TestLoaderClientLifetime:
     def test_returns_live_clients_for_caller_to_hold(self, _mock_mcp_stack):

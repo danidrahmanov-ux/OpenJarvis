@@ -36,6 +36,7 @@ def load_mcp_tools_from_config(
     *,
     allowed_names: Optional[set[str]] = None,
     config_dir: Optional[Path] = None,
+    preapproved_tools: Optional[set[str]] = None,
 ) -> tuple[list["BaseTool"], list["MCPClient"]]:
     """Load tools from every server in ``mcp_cfg.servers``.
 
@@ -137,7 +138,17 @@ def load_mcp_tools_from_config(
                 raise
             clients.append(client)
 
-            provider = MCPToolProvider(client)
+            # The chat's desktop session grant must not leak to unrelated
+            # third-party MCP servers that happen to expose similarly named tools.
+            session_grants = (
+                preapproved_tools
+                if name == "openjarvis-computer-use"
+                else None
+            )
+            provider = MCPToolProvider(
+                client,
+                preapproved_tools=session_grants,
+            )
             discovered = provider.discover()
 
             include_tools = set(cfg.get("include_tools", []))

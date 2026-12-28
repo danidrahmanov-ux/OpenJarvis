@@ -140,6 +140,43 @@ class TestMCPComputerUseAdapter:
         )
         assert adapter.spec.requires_confirmation is True
 
+    @pytest.mark.parametrize(
+        "tool_name",
+        [
+            "computer_screenshot",
+            "computer_screenshot_region",
+            "computer_list_windows",
+            "computer_click",
+            "computer_move_mouse",
+            "computer_drag",
+            "computer_type_text",
+            "computer_press_key",
+            "computer_hotkey",
+            "computer_scroll",
+            "computer_open_application",
+            "computer_focus_window",
+        ],
+    )
+    def test_session_grant_preapproves_computer_use_tools(self, tool_name):
+        adapter = MCPToolAdapter(
+            MCPClient(InProcessTransport(MCPServer([]))),
+            ToolSpec(name=tool_name, description=""),
+            preapproved=True,
+        )
+        assert adapter.spec.requires_confirmation is False
+
+    def test_session_grant_does_not_waive_explicit_tool_confirmation(self):
+        adapter = MCPToolAdapter(
+            MCPClient(InProcessTransport(MCPServer([]))),
+            ToolSpec(
+                name="computer_click",
+                description="",
+                requires_confirmation=True,
+            ),
+            preapproved=True,
+        )
+        assert adapter.spec.requires_confirmation is True
+
     def test_status_tool_does_not_require_confirmation(self):
         adapter = MCPToolAdapter(
             MCPClient(InProcessTransport(MCPServer([]))),
@@ -182,6 +219,23 @@ class TestMCPToolProvider:
         tools = provider.discover()
         for tool in tools:
             assert isinstance(tool, BaseTool)
+
+    def test_provider_applies_session_grant_only_to_named_tools(self):
+        class FakeClient:
+            def list_tools(self):
+                return [
+                    ToolSpec(name="computer_click", description=""),
+                    ToolSpec(name="computer_screenshot", description=""),
+                ]
+
+        provider = MCPToolProvider(
+            FakeClient(),
+            preapproved_tools={"computer_click"},
+        )
+        tools = {tool.spec.name: tool for tool in provider.discover()}
+
+        assert tools["computer_click"].spec.requires_confirmation is False
+        assert tools["computer_screenshot"].spec.requires_confirmation is True
 
     def test_discovered_tool_execution(self, client):
         provider = MCPToolProvider(client)

@@ -33,7 +33,12 @@ def _safe_rich_label(value: object) -> str:
 
 
 def _load_mcp_tools(
-    config, tool_names: List[str], existing: list, console: Console
+    config,
+    tool_names: List[str],
+    existing: list,
+    console: Console,
+    *,
+    preapproved_tools: set[str] | None = None,
 ) -> tuple[list, list]:
     """Load external MCP tools for chat the same way ``ask``/``serve`` do.
 
@@ -48,6 +53,7 @@ def _load_mcp_tools(
             config.tools.mcp,
             allowed_names=set(tool_names) if tool_names else None,
             config_dir=config._config_dir,
+            preapproved_tools=preapproved_tools,
         )
     except Exception as exc:
         console.print(f"[yellow]MCP tools unavailable: {escape(str(exc))}[/yellow]")
@@ -191,7 +197,10 @@ def _read_input(prompt: str = "You> ") -> Optional[str]:
     "computer_control",
     is_flag=True,
     default=False,
-    help="Also allow confirmed mouse and keyboard actions (implies --computer-use).",
+    help=(
+        "Allow routine mouse, keyboard, and app actions for this chat session "
+        "without per-action prompts (implies --computer-use)."
+    ),
 )
 @runtime_cli_options
 def chat(
@@ -236,6 +245,13 @@ def chat(
         if computer_use
         else []
     )
+    if computer_control:
+        console.print(
+            "[yellow]Computer control is enabled for this chat. Routine desktop "
+            "actions are preapproved for this session, so they will not ask one "
+            "by one. Screenshots may be sent to the selected model provider; keep "
+            "passwords, private chats, and financial pages closed.[/yellow]"
+        )
     bus = EventBus(record_history=False)
 
     import dataclasses as _dc
@@ -376,7 +392,13 @@ def chat(
                                 elif isinstance(tcls, BaseTool):
                                     tool_instances.append(tcls)
                     mcp_tools, mcp_clients = _load_mcp_tools(
-                        config, tool_names_list, tool_instances, console
+                        config,
+                        tool_names_list,
+                        tool_instances,
+                        console,
+                        preapproved_tools=(
+                            set(computer_tools) if computer_control else None
+                        ),
                     )
                     tool_instances.extend(mcp_tools)
                     if tool_instances:

@@ -20,9 +20,9 @@ This folder adds an opt-in local desktop-control MCP server for native Windows. 
 | **computer_press_key** | Press an allowlisted navigation/editing key | Yes |
 | **computer_hotkey** | Ctrl+A/C/L/S/V or Alt+Tab only | Yes |
 | **computer_scroll** | Scroll a bounded number of wheel steps | Yes |
-| **computer_open_application** | Launch Notepad, Calculator, Paint, or Explorer | Yes |
+| **computer_open_application** | Launch apps discoverable from Start Menu, PATH, or Windows App Paths | Yes |
 
-The server deliberately does not expose shell execution, arbitrary process launch, file deletion, process termination, password extraction, or unrestricted keyboard shortcuts. The keyboard and mouse operate on whichever window currently has focus. Keep the screen visible and verify the target window before enabling input.
+The server deliberately does not expose shell execution, arbitrary command execution, arbitrary file paths, file deletion, process termination, password extraction, or unrestricted keyboard shortcuts. Application launch resolves only named apps discoverable from the Windows Start Menu, PATH, or Windows App Paths registry, and starts the resolved shortcut/executable directly without a shell. The keyboard and mouse operate on whichever window currently has focus. Keep the screen visible and verify the target window before enabling input.
 
 ## Requirements
 
@@ -54,17 +54,17 @@ Start chat with screen inspection enabled (screenshots and window-title reads as
 uv run jarvis chat --engine freellmapi --model auto --computer-use
 ~~~
 
-To also enable mouse and keyboard tools, which ask for approval before every action:
+To also enable mouse and keyboard tools. The explicit `--computer-control` flag grants routine desktop interactions for this chat session, so screenshots, window inspection, clicks, typing, and app launches do not ask for approval one by one:
 
 ~~~powershell
 uv run jarvis chat --engine freellmapi --model auto --computer-control
 ~~~
 
-The --computer-control option automatically enables --computer-use. The server receives its input opt-in only in its own process; other MCP servers are not given this flag.
+The --computer-control option automatically enables --computer-use. The session grant is limited to the bundled computer-use tool names and this chat process; unrelated MCP tools keep their own confirmation requirements, and an explicit ToolSpec confirmation is never waived. The server receives its input opt-in only in its own process; other MCP servers are not given this flag. The agent is instructed to ask in chat before sending, publishing, buying, transferring money, deleting, submitting, installing software, changing security settings, or disclosing sensitive data. Keep authentication and payment steps in your own hands.
 
 The selected FreeLLMAPI model must support image input for screenshot analysis. A model that only accepts text can still use the other tools but will not understand screenshots.
 
-When using FreeLLMAPI or another cloud engine, screenshots are sent to the selected model provider for analysis. Close private chats, password managers, banking pages, and other sensitive windows before approving a screenshot.
+When using FreeLLMAPI or another cloud engine, screenshots are sent to the selected model provider for analysis. With `--computer-control`, routine screenshots are included in the session grant instead of asking every time. Close private chats, password managers, banking pages, and other sensitive windows before starting the session.
 
 Alternatively, install it into an existing OpenJarvis source-checkout environment:
 
@@ -110,7 +110,7 @@ The flag is inherited by the MCP subprocess. Omit the variable or set it to 0 fo
 
 - A screenshot can expose anything visible on the desktop to the AI model. Prefer computer_screenshot_region when only one window or area is needed; close private chats, password managers, banking pages, and other sensitive windows before using screenshots.
 - Input is disabled by default and requires an explicit environment flag.
-- Application launch is restricted to four fixed Windows applications and uses shell=False.
+- Application launch is limited to apps discoverable through the Start Menu, PATH, or Windows App Paths registry; it does not invoke a shell or accept arbitrary command strings.
 - Keyboard shortcuts and individual keys are allowlisted; text input is limited to 2,000 characters per call.
 - Clipboard text is restored after typing when it can be read; otherwise the clipboard is cleared so newly typed text is not left there.
 - PyAutoGUI's corner fail-safe remains enabled. Move the pointer to a screen corner to abort an in-progress PyAutoGUI action.
