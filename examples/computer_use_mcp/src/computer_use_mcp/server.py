@@ -32,6 +32,8 @@ _ALLOWED_HOTKEYS = {
     ("ctrl", "a"), ("ctrl", "c"), ("ctrl", "l"), ("ctrl", "s"),
     ("ctrl", "v"), ("alt", "tab"),
 }
+
+
 def _find_application(name: str) -> str:
     """Find an installed app by Start Menu shortcut, PATH, or App Paths registry."""
     if not isinstance(name, str) or not name.strip():
@@ -42,7 +44,7 @@ def _find_application(name: str) -> str:
     if (
         len(requested) > 128
         or requested in {".", ".."}
-        or any(char in requested for char in ("/", "\\", ":", "\\x00"))
+        or any(char in requested for char in ("/", "\\", ":", "\x00"))
     ):
         raise ValueError("Use an application name, not a file path or command.")
 
@@ -123,7 +125,7 @@ def _find_application(name: str) -> str:
                 winreg.HKEY_LOCAL_MACHINE,
             ):
                 for executable_name in registry_names:
-                    key_path = "\\\\".join(
+                    key_path = "\\".join(
                         (
                             "Software",
                             "Microsoft",
