@@ -46,15 +46,25 @@ class MCPToolAdapter(BaseTool):
     tool_id = "mcp_adapter"
     is_local = False
 
-    def __init__(self, client: MCPClient, tool_spec: ToolSpec) -> None:
+    def __init__(
+        self,
+        client: MCPClient,
+        tool_spec: ToolSpec,
+        *,
+        preapproved: bool = False,
+    ) -> None:
         self._client = client
-        # Desktop screenshots disclose screen contents and input tools can change
-        # the user's session. Require a fresh interactive approval for each call.
+        # Desktop tools normally require approval. An explicit --computer-control
+        # session grant preapproves selected desktop tools for this chat only.
+        # A ToolSpec's own confirmation requirement is never waived.
         self._spec = replace(
             tool_spec,
             requires_confirmation=(
                 tool_spec.requires_confirmation
-                or tool_spec.name in _CONFIRMATION_REQUIRED_TOOLS
+                or (
+                    tool_spec.name in _CONFIRMATION_REQUIRED_TOOLS
+                    and not preapproved
+                )
             ),
         )
 
@@ -141,13 +151,26 @@ class MCPToolProvider:
         The ``MCPClient`` connected to the MCP server.
     """
 
-    def __init__(self, client: MCPClient) -> None:
+    def __init__(
+        self,
+        client: MCPClient,
+        *,
+        preapproved_tools: set[str] | None = None,
+    ) -> None:
         self._client = client
+        self._preapproved_tools = frozenset(preapproved_tools or ())
 
     def discover(self) -> List[BaseTool]:
         """Discover available tools and return them as BaseTool adapters."""
         specs = self._client.list_tools()
-        return [MCPToolAdapter(self._client, s) for s in specs]
+        return [
+            MCPToolAdapter(
+                self._client,
+                spec,
+                preapproved=spec.name in self._preapproved_tools,
+            )
+            for spec in specs
+        ]
 
 
 __all__ = ["MCPToolAdapter", "MCPToolProvider"]
