@@ -2,16 +2,19 @@
 
 Screen capture is read-only and available by default. Mouse and keyboard input
 require OPENJARVIS_COMPUTER_CONTROL=1 in the environment of the parent process.
-No shell, arbitrary process launch, or file-management API is exposed.
+Application launch is limited to named apps discoverable from the Start Menu,
+PATH, or Windows App Paths registry. No shell or arbitrary command execution,
+or file-management API, is exposed.
 """
 from __future__ import annotations
 
 import io
 import os
 import platform
-import subprocess
+import shutil
 import sys
 import time
+from pathlib import Path
 from typing import Any
 
 from mcp.server.fastmcp import FastMCP, Image
@@ -29,12 +32,121 @@ _ALLOWED_HOTKEYS = {
     ("ctrl", "a"), ("ctrl", "c"), ("ctrl", "l"), ("ctrl", "s"),
     ("ctrl", "v"), ("alt", "tab"),
 }
-_ALLOWED_APPS: dict[str, list[str]] = {
-    "notepad": ["notepad.exe"],
-    "calculator": ["calc.exe"],
-    "paint": ["mspaint.exe"],
-    "explorer": ["explorer.exe"],
-}
+def _find_application(name: str) -> str:
+    """Find an installed app by Start Menu shortcut, PATH, or App Paths registry."""
+    if not isinstance(name, str) or not name.strip():
+        raise ValueError("Application name must not be empty.")
+
+    requested = name.strip()
+    normalized = requested.casefold().removesuffix(".exe")
+    if (
+        len(requested) > 128
+        or requested in {".", ".."}
+        or any(char in requested for char in ("/", "\\", ":", "\\x00"))
+    ):
+        raise ValueError("Use an application name, not a file path or command.")
+
+    # Resolve an executable through PATH/PATHEXT first.
+    path_candidates = [requested]
+    if not requested.lower().endswith(".exe"):
+        path_candidates.append(requested + ".exe")
+    for candidate in path_candidates:
+        executable = shutil.which(candidate)
+        if executable:
+            return executable
+
+    # Search user and all-users Start Menu shortcuts.
+    start_menu_roots: list[Path] = []
+    for variable in ("APPDATA", "PROGRAMDATA"):
+        value = os.environ.get(variable)
+        if value:
+            root = (
+                Path(value)
+                / "Microsoft"
+                / "Windows"
+                / "Start Menu"
+                / "Programs"
+            )
+            if root.is_dir():
+                start_menu_roots.append(root)
+
+    shortcuts: list[Path] = []
+    for root in start_menu_roots:
+        try:
+            shortcuts.extend(
+                path for path in root.rglob("*.lnk") if path.is_file()
+            )
+        except OSError:
+            continue
+
+    exact_matches = [
+        path
+        for path in shortcuts
+        if path.stem.casefold().removesuffix(".exe") == normalized
+    ]
+    candidates = exact_matches or [
+        path for path in shortcuts if normalized in path.stem.casefold()
+    ]
+
+    # Deduplicate paths and refuse ambiguous names.
+    unique: dict[str, Path] = {}
+    for path in candidates:
+        try:
+            key = str(path.resolve()).casefold()
+        except OSError:
+            key = str(path).casefold()
+        unique[key] = path
+    candidates = list(unique.values())
+
+    if len(candidates) == 1:
+        return str(candidates[0])
+    if len(candidates) > 1:
+        names = ", ".join(sorted(path.stem for path in candidates[:10]))
+        raise ValueError(
+            f"Several applications match {requested!r}: {names}. "
+            "Use a more specific Start Menu name."
+        )
+
+    # Check Windows' registered App Paths entries, such as chrome.exe.
+    if sys.platform == "win32":
+        try:
+            import winreg
+        except ImportError:
+            winreg = None
+
+        if winreg is not None:
+            registry_names = [requested]
+            if not requested.lower().endswith(".exe"):
+                registry_names.append(requested + ".exe")
+            for registry_root in (
+                winreg.HKEY_CURRENT_USER,
+                winreg.HKEY_LOCAL_MACHINE,
+            ):
+                for executable_name in registry_names:
+                    key_path = "\\\\".join(
+                        (
+                            "Software",
+                            "Microsoft",
+                            "Windows",
+                            "CurrentVersion",
+                            "App Paths",
+                            executable_name,
+                        )
+                    )
+                    try:
+                        with winreg.OpenKey(registry_root, key_path) as key:
+                            app_path, _ = winreg.QueryValueEx(key, None)
+                        expanded = os.path.expandvars(
+                            str(app_path).strip().strip('"')
+                        )
+                        if Path(expanded).is_file():
+                            return expanded
+                    except OSError:
+                        continue
+
+    raise FileNotFoundError(
+        f"Application {requested!r} was not found in Start Menu, PATH, or App Paths."
+    )
 
 
 def _pyautogui() -> Any:
@@ -265,20 +377,15 @@ def computer_scroll(amount: int, x: int | None = None, y: int | None = None) -> 
 
 @mcp.tool()
 def computer_open_application(name: str) -> str:
-    """Open one allowlisted Windows app: Notepad, Calculator, Paint, or Explorer."""
+    """Open an installed Windows app by its registered application name."""
     _require_control()
     if sys.platform != "win32":
         raise RuntimeError(
             "computer_open_application currently supports native Windows only."
         )
-    normalized = name.strip().lower()
-    command = _ALLOWED_APPS.get(normalized)
-    if command is None:
-        raise ValueError(
-            f"Application is not allowlisted. Choose from: {', '.join(_ALLOWED_APPS)}"
-        )
-    subprocess.Popen(command, shell=False, close_fds=True)
-    return f"Launched {normalized}."
+    application = _find_application(name)
+    os.startfile(application)
+    return f"Launched {name.strip()!r}."
 
 
 @mcp.tool()
